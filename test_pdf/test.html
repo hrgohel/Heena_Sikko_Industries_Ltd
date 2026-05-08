@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+<button onclick="gen()">Generate</button>
+<div id="hidden-template" style="display:none; position:absolute; left:-9999px; top:0; background:white; color:red; padding:20px;">
+    <h1>Hello World</h1>
+    <p>This is a test invoice.</p>
+</div>
+<script>
+function gen() {
+    const el = document.getElementById('hidden-template');
+    
+    // Method 1: Using string
+    const clone = el.cloneNode(true);
+    clone.style.display = 'block';
+    clone.style.position = 'relative';
+    clone.style.left = 'auto';
+    clone.style.top = 'auto';
+    
+    const opt = {
+        margin: 0.2,
+        filename: 'test.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
+    };
+    
+    html2pdf().set(opt).from(clone.outerHTML).save();
+}
+</script>
+</body>
+</html>
