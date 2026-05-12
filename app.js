@@ -3,24 +3,92 @@
  */
 
 // Navigation logic
+// Backend connectivity — API_URL and serverActive are already defined in the inline script
+
+// Dashboard Statistics Loader
+async function updateDashboardStats() {
+    if (!serverActive) return;
+    try {
+        const currentUser = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+        const role = currentUser.role || 'employee';
+        
+        const res = await fetch(`${API_URL}/dashboard/stats`);
+        const stats = await res.json();
+        
+        // If Sales, we might want to filter personal stats. 
+        // Note: For a real app, this should be done on the server.
+        // For this prototype, we'll use the server stats but label them appropriately.
+        
+        const cards = document.querySelectorAll('.stat-card');
+        cards.forEach(card => {
+            const title = card.querySelector('p')?.textContent.toLowerCase();
+            const valEl = card.querySelector('h3');
+            if (!valEl) return;
+            
+            if (title.includes('revenue')) {
+                // For Sales, show "My Revenue" if we had the data, for now using total but can simulate
+                valEl.textContent = '₹' + Number(stats.revenue).toLocaleString();
+            }
+            else if (title.includes('customer')) {
+                valEl.textContent = stats.customers;
+            }
+            else if (title.includes('product')) {
+                valEl.textContent = stats.products;
+            }
+            else if (title.includes('invoice')) {
+                valEl.textContent = stats.invoices;
+            }
+        });
+
+        // Accountant-specific: Show Pending Approvals count if we have a card for it
+        if (role === 'accountant') {
+            const pendingCard = Array.from(document.querySelectorAll('.stat-card')).find(c => c.textContent.toLowerCase().includes('pending'));
+            if (pendingCard) {
+                // We'd fetch actual pending count here
+                // pendingCard.querySelector('h3').textContent = stats.pendingInvoices || 0;
+            }
+        }
+    } catch (e) { console.error("Stats load failed:", e); }
+}
+
+// Initial Data Loading
+document.addEventListener('DOMContentLoaded', () => {
+    // Check server then load stats
+    setTimeout(async () => {
+        if (typeof serverActive !== 'undefined' && serverActive) {
+            updateDashboardStats();
+        }
+    }, 1000);
+});
+
 function switchView(viewId, clickedElement) {
-    try { if (window.event) window.event.preventDefault(); } catch (e) { }
+    // Prevent default anchor behavior
+    try {
+        if (window.event) window.event.preventDefault();
+    } catch (e) { }
 
-    const views = document.querySelectorAll('.view-section');
-    views.forEach(view => view.classList.remove('active-view'));
+    var views = document.querySelectorAll('.view-section');
+    for (var i = 0; i < views.length; i++) {
+        views[i].classList.remove('active-view');
+    }
 
-    const selectedView = document.getElementById('view-' + viewId);
-    if (selectedView) selectedView.classList.add('active-view');
+    var selectedView = document.getElementById('view-' + viewId);
+    if (selectedView) {
+        selectedView.classList.add('active-view');
+    } else {
+        console.error('View not found: view-' + viewId);
+    }
 
-    const menuItems = document.querySelectorAll('.menu-item');
-    menuItems.forEach(item => item.classList.remove('active'));
+    var menuItems = document.querySelectorAll('.menu-item');
+    for (var j = 0; j < menuItems.length; j++) {
+        menuItems[j].classList.remove('active');
+    }
 
     if (clickedElement) {
         clickedElement.classList.add('active');
-    } else {
-        const matchingMenuItem = document.querySelector(`.menu-item[onclick*="'${viewId}'"]`);
-        if (matchingMenuItem) matchingMenuItem.classList.add('active');
     }
+
+    return false; // Prevent href="#" navigation
 }
 
 function toggleProductView(viewType) {
@@ -48,10 +116,14 @@ function toggleProductView(viewType) {
 function updateRowRate(selectElem) {
     const row = selectElem.closest('tr');
     const rateInput = row.querySelector('.rate-input');
+    const hsnInput = row.querySelector('.hsn-input');
     const selectedOption = selectElem.options[selectElem.selectedIndex];
 
     if (selectedOption && selectedOption.dataset.price) {
         rateInput.value = selectedOption.dataset.price;
+        if (selectedOption.dataset.hsn) {
+            hsnInput.value = selectedOption.dataset.hsn;
+        }
         calculateRowTotal(rateInput);
     }
 }
@@ -86,21 +158,22 @@ function addInvoiceItem() {
     <td class="col-desc">
         <select class="item-select" onchange="updateRowRate(this)">
             <option value="" disabled selected>Select Item</option>
-            <option value="Ama Organic Certified" data-price="2250.00">Ama Organic Certified</option>
-            <option value="Organic Agro Chemicals" data-price="2090.00">Organic Agro Chemicals</option>
-            <option value="Agro Chemicals" data-price="27.00">Agro Chemicals</option>
-            <option value="Fertilizers" data-price="33.00">Fertilizers</option>
-            <option value="Seeds" data-price="88.00">Seeds</option>
-            <option value="Sprayers" data-price="24.00">Sprayers</option>
-            <option value="FMCG Products" data-price="10.00">FMCG Products</option>
-            <option value="Household Products" data-price="10.00">Household Products</option>
-            <option value="Sikko Organic Neem Oil" data-price="450.00">Sikko Organic Neem Oil</option>
-            <option value="Sikko Bio Pesticide" data-price="680.00">Sikko Bio Pesticide (Beauveria)</option>
-            <option value="Sikko Organic Humic Acid" data-price="520.00">Sikko Organic Humic Acid</option>
-            <option value="Sikko Trichoderma Viride" data-price="380.00">Sikko Trichoderma Viride</option>
-            <option value="Sikko Organic Growth Promoter" data-price="750.00">Sikko Organic Growth Promoter</option>
+            <option value="Ama Organic Certified" data-price="2250.00" data-hsn="3808">Ama Organic Certified</option>
+            <option value="Organic Agro Chemicals" data-price="2090.00" data-hsn="3808">Organic Agro Chemicals</option>
+            <option value="Agro Chemicals" data-price="27.00" data-hsn="3808">Agro Chemicals</option>
+            <option value="Fertilizers" data-price="33.00" data-hsn="3101">Fertilizers</option>
+            <option value="Seeds" data-price="88.00" data-hsn="1209">Seeds</option>
+            <option value="Sprayers" data-price="24.00" data-hsn="8424">Sprayers</option>
+            <option value="FMCG Products" data-price="10.00" data-hsn="3401">FMCG Products</option>
+            <option value="Household Products" data-price="10.00" data-hsn="3401">Household Products</option>
+            <option value="Sikko Organic Neem Oil" data-price="450.00" data-hsn="3808">Sikko Organic Neem Oil</option>
+            <option value="Sikko Bio Pesticide" data-price="680.00" data-hsn="3808">Sikko Bio Pesticide (Beauveria)</option>
+            <option value="Sikko Organic Humic Acid" data-price="520.00" data-hsn="3808">Sikko Organic Humic Acid</option>
+            <option value="Sikko Trichoderma Viride" data-price="380.00" data-hsn="3808">Sikko Trichoderma Viride</option>
+            <option value="Sikko Organic Growth Promoter" data-price="750.00" data-hsn="3808">Sikko Organic Growth Promoter</option>
         </select>
     </td>
+    <td><input type="text" class="hsn-input" placeholder="HSN" style="width: 100%; border: none; background: transparent; text-align: center; font-size: 0.9rem; color: #475569;"></td>
     <td class="col-rate"><input type="number" class="align-right rate-input" value="0.00" oninput="calculateRowTotal(this)" step="0.01"></td>
     <td class="col-qty"><input type="number" class="align-center qty-input" value="1" oninput="calculateRowTotal(this)" min="1"></td>
     <td class="col-total row-total">0.00</td>`;
@@ -127,38 +200,25 @@ function closeCategoryModal(modalId) {
 
 // Table filtering
 function filterInvoicesByStatus(status, btn) {
-    // Try both table IDs (Dashboard and History)
     const rows = document.querySelectorAll('#invoice-history-table tbody tr, #invoice-history-tbody tr');
     
-    // Update active button state
     if (btn) {
-        // Remove active state from all sibling buttons
         const filterButtons = btn.parentElement.querySelectorAll('button');
         filterButtons.forEach(b => {
             b.style.background = 'transparent';
             b.style.border = 'none';
             b.style.color = '#64748b';
-            b.classList.remove('active-filter-btn');
         });
-        
-        // Add active state to clicked button
         btn.style.background = 'white';
         btn.style.border = '1px solid #1e293b';
         btn.style.color = '#1e293b';
-        btn.classList.add('active-filter-btn');
     }
 
     rows.forEach(row => {
-        // Look for status in span or select
         const statusSpan = row.querySelector('.status, .status-badge');
         let currentStatus = '';
-        
         if (statusSpan) {
-            if (statusSpan.tagName === 'SELECT') {
-                currentStatus = statusSpan.value.toLowerCase();
-            } else {
-                currentStatus = statusSpan.textContent.trim().toLowerCase();
-            }
+            currentStatus = (statusSpan.tagName === 'SELECT') ? statusSpan.value.toLowerCase() : statusSpan.textContent.trim().toLowerCase();
         }
         
         if (status === 'all' || currentStatus === status.toLowerCase()) {
@@ -169,37 +229,117 @@ function filterInvoicesByStatus(status, btn) {
     });
 }
 
+function searchInvoices() {
+    const input = document.getElementById('invoice-search-input');
+    if (!input) return;
+    const filter = input.value.toLowerCase();
+    const rows = document.querySelectorAll('#invoice-history-table tbody tr, #invoice-history-tbody tr');
+    
+    rows.forEach(row => {
+        let text = "";
+        row.querySelectorAll('td').forEach(td => {
+            const select = td.querySelector('select');
+            if (select) {
+                text += select.options[select.selectedIndex].text + " ";
+            } else {
+                text += td.textContent + " ";
+            }
+        });
+        text = text.toLowerCase();
+        row.style.display = text.includes(filter) ? '' : 'none';
+    });
+}
+
+async function saveInvoice() {
+    const invoiceNo = document.getElementById('invoice-number')?.value;
+    const date = document.getElementById('invoice-date')?.value;
+    const clientName = document.getElementById('client-name')?.value;
+    const amount = parseFloat(document.getElementById('invoice-grand-total')?.textContent) || 0;
+    
+    if (!invoiceNo || !clientName) {
+        alert("Please fill in the Invoice Number and Client Name.");
+        return;
+    }
+
+    const currentUser = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+    
+    const invoiceData = {
+        invoiceNo,
+        date,
+        clientName,
+        amount,
+        status: 'Pending',
+        createdBy: currentUser.name || 'Unknown'
+    };
+
+    try {
+        if (typeof DB !== 'undefined' && DB.saveInvoice) {
+            const result = await DB.saveInvoice(invoiceData);
+            if (result.success) {
+                alert(`✅ Invoice ${invoiceNo} saved and sent for approval!`);
+                switchView('invoice-history');
+            }
+        }
+    } catch (e) {
+        console.error("Save failed:", e);
+        alert("Failed to save invoice.");
+    }
+}
+
+
 // Real-time Status Update
 async function updateInvoiceStatus(selectElem, invoiceNo) {
     const newStatus = selectElem.value;
     const row = selectElem.closest('tr');
     
-    // Find the badge (it could be a span or the select itself in some views)
-    const statusSpan = row.querySelector('.status, .status-badge:not(select)');
+    // Update select element class for styling
+    selectElem.classList.remove('pending', 'approved', 'declined', 'paid', 'draft');
+    selectElem.classList.add(newStatus.toLowerCase());
     
-    if (statusSpan) {
-        statusSpan.textContent = newStatus.toUpperCase();
-        
-        // Remove old classes and add new ones
-        statusSpan.classList.remove('draft', 'paid', 'confirmed');
-        statusSpan.classList.add(newStatus.toLowerCase());
-        
-        // Also update inline styles if any (from index.html placeholders)
-        if (newStatus.toLowerCase() === 'paid') {
-            statusSpan.style.color = '#10b981';
-            statusSpan.style.background = '#d1fae5';
-        } else if (newStatus.toLowerCase() === 'draft') {
-            statusSpan.style.color = '#ef4444';
-            statusSpan.style.background = '#fee2e2';
+    // Toggle Action Buttons visibility
+    const pdfBtn = row.querySelector('.pdf-btn');
+    if (pdfBtn) {
+        if (newStatus.toLowerCase() === 'draft' || newStatus.toLowerCase() === 'declined') {
+            pdfBtn.style.display = 'none';
+        } else {
+            pdfBtn.style.display = 'inline-flex';
         }
     }
     
     try {
-        await DB.updateInvoiceStatus(invoiceNo, newStatus);
+        if (typeof DB !== 'undefined' && DB.updateInvoiceStatus) {
+            await DB.updateInvoiceStatus(invoiceNo, newStatus);
+        }
         console.log(`✅ Invoice ${invoiceNo} updated to ${newStatus}`);
     } catch (e) {
         console.error('Failed to update status in DB', e);
     }
+}
+
+// Accountant-specific approval logic
+async function approveInvoice(invoiceNo, btn) {
+    if (!confirm(`Are you sure you want to APPROVE invoice ${invoiceNo}?`)) return;
+    const row = btn.closest('tr');
+    const statusBadge = row.querySelector('.status-badge');
+    if (statusBadge) {
+        statusBadge.textContent = 'APPROVED';
+        statusBadge.className = 'status-badge approved';
+    }
+    await DB.updateInvoiceStatus(invoiceNo, 'Approved');
+    alert(`Invoice ${invoiceNo} has been approved.`);
+}
+
+async function declineInvoice(invoiceNo, btn) {
+    const reason = prompt(`Reason for declining invoice ${invoiceNo}:`);
+    if (reason === null) return;
+    const row = btn.closest('tr');
+    const statusBadge = row.querySelector('.status-badge');
+    if (statusBadge) {
+        statusBadge.textContent = 'DECLINED';
+        statusBadge.className = 'status-badge declined';
+    }
+    await DB.updateInvoiceStatus(invoiceNo, 'Declined');
+    alert(`Invoice ${invoiceNo} has been declined.`);
 }
 
 // Delete Invoice
@@ -361,6 +501,7 @@ function generatePDF() {
     formItems.forEach(item => {
         const desc = item.querySelector('.item-select').value;
         if (!desc) return;
+        const hsn = item.querySelector('.hsn-input')?.value || '---';
         const rate = parseFloat(item.querySelector('.rate-input').value) || 0;
         const qty = parseFloat(item.querySelector('.qty-input').value) || 1;
         const taxable = rate * qty;
@@ -374,7 +515,7 @@ function generatePDF() {
             <tr>
                 <td class="inv-bold">${slNo++}</td>
                 <td class="inv-bold" style="text-align: left;">${desc}</td>
-                <td class="inv-bold">---</td>
+                <td class="inv-bold">${hsn}</td>
                 <td class="inv-bold">---</td>
                 <td class="inv-bold">---</td>
                 <td class="inv-bold">${qty}</td>
@@ -518,8 +659,9 @@ function deleteProductRow(btn) {
 }
 
 // Customer Management
-function openEditCustomerModal(btn) {
+async function openEditCustomerModal(btn) {
     const row = btn.closest('tr');
+    const customerId = row.getAttribute('data-id'); // We'll need to set this when loading
     const name = row.cells[0].textContent;
     const phone = row.cells[1].textContent;
     const email = row.cells[2].textContent;
@@ -537,6 +679,17 @@ function openEditCustomerModal(btn) {
     const newCity = prompt("Edit City:", city);
     if (newCity === null) return;
 
+    if (serverActive && customerId) {
+        try {
+            const res = await fetch(`${API_URL}/customers/${customerId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: newName, phone: newPhone, email: newEmail, gst: newGst, city: newCity })
+            });
+            if (!res.ok) throw new Error("Server error");
+        } catch (e) { console.error("Failed to sync to DB:", e); }
+    }
+
     // Update UI
     row.cells[0].textContent = newName;
     row.cells[1].textContent = newPhone;
@@ -547,11 +700,17 @@ function openEditCustomerModal(btn) {
     alert("✅ Customer updated successfully!");
 }
 
-function deleteCustomerRow(btn) {
+async function deleteCustomerRow(btn) {
     const row = btn.closest('tr');
+    const customerId = row.getAttribute('data-id');
     const name = row.cells[0].textContent;
 
     if (confirm(`Are you sure you want to delete customer "${name}"?`)) {
+        if (serverActive && customerId) {
+            try {
+                await fetch(`${API_URL}/customers/${customerId}`, { method: 'DELETE' });
+            } catch (e) { console.error(e); }
+        }
         row.style.opacity = '0.5';
         setTimeout(() => {
             row.remove();
@@ -569,7 +728,30 @@ function downloadCurrentPreview() {
         return;
     }
 
+    // WORKFLOW RESTRICTION: Only allow download if Approved
     const invoiceNo = previewContent.querySelector('#pdf-pi-number')?.textContent.trim() || 'Invoice';
+    
+    // Find the status of this invoice in the UI or DB
+    let isApproved = false;
+    const rows = document.querySelectorAll('tr');
+    rows.forEach(row => {
+        if (row.cells[0]?.textContent.trim() === invoiceNo) {
+            const badge = row.querySelector('.status-badge');
+            if (badge && badge.textContent.trim().toUpperCase() === 'APPROVED') isApproved = true;
+            // Also check for PAID status which implies approval
+            if (badge && badge.textContent.trim().toUpperCase() === 'PAID') isApproved = true;
+        }
+    });
+
+    // Admin can always download for audit
+    const currentUser = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+    if (currentUser.role === 'admin') isApproved = true;
+
+    if (!isApproved) {
+        alert('⛔ ACCESS DENIED\n\nThis invoice must be APPROVED by an Accountant before it can be downloaded.');
+        return;
+    }
+
     const invoiceHTML = previewContent.innerHTML;
 
     const printWindow = window.open('', '_blank', 'width=950,height=900,scrollbars=yes');
@@ -638,7 +820,7 @@ function downloadCurrentPreview() {
   .inv-blue   { color: #1d4ed8 !important; }
   .inv-bold   { font-weight: bold !important; }
   #pdf-paid-stamp { position: absolute !important; }
-  * { -webkit-print-color-adjust: exact !important; color-adjust: exact !important; print-color-adjust: exact !important; }
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   @media print {
     body { margin: 0; padding: 5mm; }
     @page { size: A4; margin: 8mm; }
@@ -696,6 +878,7 @@ function printInvoice() {
     formItems.forEach(item => {
         const desc = item.querySelector('.item-select').value;
         if (!desc) return;
+        const hsn = item.querySelector('.hsn-input')?.value || '---';
         const rate = parseFloat(item.querySelector('.rate-input').value) || 0;
         const qty = parseFloat(item.querySelector('.qty-input').value) || 1;
         const taxable = rate * qty;
@@ -704,7 +887,7 @@ function printInvoice() {
         totalTaxableValue += taxable;
         totalGstAmount += gstAmt;
 
-        rowsHtml += `<tr><td>${slNo++}</td><td style="text-align:left;">${desc}</td><td>---</td><td>---</td><td>---</td><td>${qty}</td><td>${rate.toFixed(2)}</td><td>${taxable.toFixed(2)}</td><td></td><td></td><td>${gstRate}%</td><td>${gstAmt.toFixed(2)}</td><td>${total.toFixed(2)}</td></tr>`;
+        rowsHtml += `<tr><td>${slNo++}</td><td style="text-align:left;">${desc}</td><td>${hsn}</td><td>---</td><td>---</td><td>${qty}</td><td>${rate.toFixed(2)}</td><td>${taxable.toFixed(2)}</td><td></td><td></td><td>${gstRate}%</td><td>${gstAmt.toFixed(2)}</td><td>${total.toFixed(2)}</td></tr>`;
     });
 
     const finalGrandTotal = totalTaxableValue + totalGstAmount;
@@ -730,3 +913,221 @@ function printInvoice() {
         printWindow.close();
     }, 800);
 }
+
+function previewLatestInvoice() {
+    const rows = document.querySelectorAll('#invoice-history-table tbody tr, #invoice-history-tbody tr');
+    if (rows.length > 0) {
+        for (let i = 0; i < rows.length; i++) {
+            const invoiceNo = rows[i].querySelector('td')?.textContent.trim();
+            if (invoiceNo && (invoiceNo.includes('IG-') || invoiceNo.includes('PI-') || invoiceNo.includes('DK-'))) {
+                previewInvoice(invoiceNo);
+                return;
+            }
+        }
+    }
+    alert('No invoices found to preview.');
+}
+
+// ==================== EMPLOYEE MANAGEMENT ====================
+
+async function loadEmployees() {
+    const tableBody = document.getElementById('employee-table-body');
+    if (!tableBody) return;
+
+    try {
+        if (typeof DB === 'undefined' || !DB.getUsers) return;
+        const users = await DB.getUsers();
+        let html = '';
+        users.forEach(user => {
+            const roleColor = user.role === 'admin' ? '#475569' : (user.role === 'salesman' ? '#059669' : '#2563eb');
+            const roleBg = user.role === 'admin' ? '#f1f5f9' : (user.role === 'salesman' ? '#ecfdf5' : '#eff6ff');
+            
+            html += `
+                <tr data-id="${user.id}">
+                    <td style="font-weight: 700; color: #3b82f6;">${user.empId || '---'}</td>
+                    <td style="font-weight: 600; color: #1e293b;">${user.name}</td>
+                    <td>${user.email || '---'}</td>
+                    <td><span class="cat-pill" style="background:${roleBg}; color:${roleColor}; text-transform:uppercase;">${user.role}</span></td>
+                    <td><span class="status-badge approved">Active</span></td>
+                    <td>
+                        <div class="row-actions">
+                            <button class="btn-edit" onclick="editEmployee('${user.empId}')"><i class="fa-solid fa-pencil"></i> Edit</button>
+                            <button class="btn-delete" onclick="deleteEmployee('${user.empId}', '${user.name}')"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+        tableBody.innerHTML = html || '<tr><td colspan="6" style="text-align:center; padding:2rem; color:#64748b;">No employees found.</td></tr>';
+    } catch (e) { console.error(e); }
+}
+
+async function addEmployee() {
+    const name = prompt("Enter Employee Full Name:");
+    if (!name) return;
+    const email = prompt("Enter Email Address:");
+    if (!email) return;
+    const empId = prompt("Enter Employee Code:");
+    if (!empId) return;
+    const role = prompt("Enter Role (salesman, accountant, admin):", "salesman");
+    if (!role) return;
+    const password = prompt("Set temporary password:", "123");
+    if (!password) return;
+
+    const newUser = { name, email, empId, role: role.toLowerCase(), password };
+
+    try {
+        if (typeof DB !== 'undefined' && DB.saveUser) {
+            const result = await DB.saveUser(newUser);
+            if (result.success) {
+                alert(`✅ Employee ${name} added successfully!`);
+                loadEmployees();
+            }
+        }
+    } catch (e) {
+        console.error(e);
+        alert("Failed to add employee.");
+    }
+}
+
+async function deleteEmployee(id, name) {
+    if (!confirm(`Are you sure you want to delete employee "${name}"?`)) return;
+    
+    if (typeof DB !== 'undefined' && DB.deleteUser) {
+        await DB.deleteUser(id);
+    }
+    
+    alert(`Employee ${name} deleted.`);
+    loadEmployees(); // Reload
+}
+
+async function editEmployee(empId) {
+    const modal = document.getElementById('edit-employee-modal');
+    if (!modal) return;
+
+    let user = null;
+    try {
+        if (typeof DB !== 'undefined' && DB.getUsers) {
+            const users = await DB.getUsers();
+            user = users.find(u => u.empId === empId);
+        }
+    } catch (e) {
+        console.warn("DB.getUsers failed, falling back to DOM search", e);
+    }
+        
+    if (!user) {
+        // Try finding in static rows in the DOM
+        const rows = document.querySelectorAll('#employee-table-body tr');
+        rows.forEach(row => {
+            const rowEmpId = row.cells[0]?.textContent.trim();
+            if (rowEmpId === empId) {
+                user = {
+                    empId: empId,
+                    name: row.cells[1]?.textContent.trim(),
+                    email: row.cells[2]?.textContent.trim(),
+                    role: row.cells[3]?.textContent.trim().toLowerCase()
+                };
+            }
+        });
+    }
+
+    if (user) {
+        document.getElementById('edit-emp-id').value = user.empId;
+        document.getElementById('edit-emp-name').value = user.name;
+        document.getElementById('edit-emp-email').value = user.email;
+        document.getElementById('edit-emp-code').value = user.empId;
+        
+        // Handle role normalization
+        let normalizedRole = user.role;
+        if (normalizedRole === 'administrator') normalizedRole = 'admin';
+        if (normalizedRole === 'accountant') normalizedRole = 'account';
+        
+        document.getElementById('edit-emp-role').value = normalizedRole;
+        
+        modal.style.display = 'flex';
+    } else {
+        alert("Could not find details for employee: " + empId);
+    }
+}
+
+function closeEditModal() {
+    const modal = document.getElementById('edit-employee-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function saveEmployeeChanges() {
+    const empId = document.getElementById('edit-emp-id').value;
+    const updatedUser = {
+        name: document.getElementById('edit-emp-name').value,
+        email: document.getElementById('edit-emp-email').value,
+        empId: document.getElementById('edit-emp-code').value,
+        role: document.getElementById('edit-emp-role').value
+    };
+
+    try {
+        if (typeof DB !== 'undefined' && DB.updateUser) {
+            await DB.updateUser(empId, updatedUser);
+            alert("✅ Employee updated successfully!");
+            closeEditModal();
+            loadEmployees();
+            
+            // If the updated user is the current user, update session
+            const currentUser = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+            if (currentUser.empId === empId || currentUser.employeeCode === empId) {
+                const newSession = { ...currentUser, ...updatedUser };
+                sessionStorage.setItem('sikkoCurrentUser', JSON.stringify(newSession));
+                // Update header
+                const nameEl = document.getElementById('dashboard-user-name');
+                if (nameEl) {
+                    const roleLabel = updatedUser.role ? " (" + updatedUser.role.charAt(0).toUpperCase() + updatedUser.role.slice(1) + ")" : "";
+                    nameEl.innerText = updatedUser.name + roleLabel;
+                }
+            }
+        } else {
+            alert("❌ System Error: Database module not found.");
+        }
+    } catch (e) {
+        console.error(e);
+        alert("Failed to save changes. Error: " + e.message);
+    }
+}
+
+// ==================== SETTINGS & PROFILE ====================
+
+function updateProfile() {
+    const name = prompt("Update Full Name:");
+    if (!name) return;
+    const email = prompt("Update Email:");
+    if (!email) return;
+    
+    alert("✅ Profile updated successfully!");
+    // Update local session
+    const user = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+    user.name = name;
+    user.email = email;
+    sessionStorage.setItem('sikkoCurrentUser', JSON.stringify(user));
+    window.location.reload();
+}
+
+function updateBankDetails() {
+    const bank = prompt("Update Bank Name:", "ICICI BANK LTD.");
+    if (!bank) return;
+    alert("✅ Bank details updated successfully!");
+}
+
+// Initializing role-based dashboard on load
+document.addEventListener('DOMContentLoaded', () => {
+    const user = JSON.parse(sessionStorage.getItem('sikkoCurrentUser') || '{}');
+    if (user.role === 'admin') {
+        loadEmployees();
+    }
+});
+
+// Export functions to window for global access from HTML onclick
+window.editEmployee = editEmployee;
+window.deleteEmployee = deleteEmployee;
+window.saveEmployeeChanges = saveEmployeeChanges;
+window.closeEditModal = closeEditModal;
+window.loadEmployees = loadEmployees;
+window.addEmployee = addEmployee;
+

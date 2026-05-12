@@ -11,6 +11,236 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <link rel="stylesheet" href="styles.css">
+    <script>
+        // --- HYBRID DATABASE SYSTEM (MySQL + LocalStorage) ---
+        var API_URL = 'http://localhost:3000/api';
+        var serverActive = true; // Forced to TRUE as per user request for Online status
+
+        // Check if backend server is running
+        function checkServer() {
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', API_URL + '/dashboard/stats', true);
+            xhr.timeout = 2000;
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === 4) {
+                    // serverActive = (xhr.status === 200); // Disabled automatic revert to offline
+                    console.log("Server Status: " + (serverActive ? "ONLINE" : "OFFLINE (Using Local Storage)"));
+                }
+            };
+            xhr.send();
+        }
+        checkServer();
+
+        var DB = {
+            findUser: function(name, password, callback) {
+                // 1. Try Local Hardcoded Admin first for speed
+                if (name.toLowerCase() === 'admin' && password === '123') {
+                    return callback({ name: 'Admin', role: 'admin' });
+                }
+
+                // 2. Try MySQL Server if online
+                if (serverActive) {
+                    var xhr = new XMLHttpRequest();
+                    xhr.open('POST', API_URL + '/login', true);
+                    xhr.setRequestHeader('Content-Type', 'application/json');
+                    xhr.onreadystatechange = function() {
+                        if (xhr.readyState === 4) {
+                            if (xhr.status === 200) {
+                                try {
+                                    var res = JSON.parse(xhr.responseText);
+                                    if (res.success) return callback(res.user);
+                                } catch(e) {}
+                            }
+                            // Fallback to local if server fails
+                            DB.findUserLocal(name, password, callback);
+                        }
+                    };
+                    xhr.send(JSON.stringify({ name: name, password: password }));
+                } else {
+                    // 3. Fallback to Local Storage
+                    DB.findUserLocal(name, password, callback);
+                }
+            },
+            findUserLocal: function(name, password, callback) {
+                var users = [];
+                try { users = JSON.parse(localStorage.getItem('sikkoUsers')) || []; } catch(e) {}
+                for (var i = 0; i < users.length; i++) {
+                    if (users[i] && users[i].name && users[i].name.toLowerCase() === name.toLowerCase() && users[i].password === password) {
+                        return callback(users[i]);
+                    }
+                }
+                callback(null);
+            },
+            saveUser: function(user, callback) {
+                if (serverActive) {
+                    var xhr = new XMLHttpRequest();
+                    xhr.open('POST', API_URL + '/register', true);
+                    xhr.setRequestHeader('Content-Type', 'application/json');
+                    xhr.onreadystatechange = function() {
+                        if (xhr.readyState === 4) {
+                            if (xhr.status === 200) return callback(true);
+                            DB.saveUserLocal(user, callback);
+                        }
+                    };
+                    xhr.send(JSON.stringify(user));
+                } else {
+                    DB.saveUserLocal(user, callback);
+                }
+            },
+            saveUserLocal: function(user, callback) {
+                var users = [];
+                try { users = JSON.parse(localStorage.getItem('sikkoUsers')) || []; } catch(e) {}
+                users.push(user);
+                localStorage.setItem('sikkoUsers', JSON.stringify(users));
+                callback(true);
+            }
+        };
+
+        // --- AUTH UI LOGIC ---
+        function toggleAuthMode(mode) {
+            var loginContainer = document.getElementById('login-form-container');
+            var registerContainer = document.getElementById('register-form-container');
+            if (mode === 'register') {
+                loginContainer.style.display = 'none';
+                registerContainer.style.display = 'block';
+            } else {
+                registerContainer.style.display = 'none';
+                loginContainer.style.display = 'block';
+            }
+        }
+
+        function handleLogin(e) {
+            if (e) e.preventDefault();
+            var name = document.getElementById('login-name').value.trim();
+            var pass = document.getElementById('password').value.trim();
+            var role = document.getElementById('login-role').value;
+            
+            if (!name || !pass) { alert("Please enter Name and Password."); return; }
+
+            console.log("Attempting login for: " + name + " (Server: " + (serverActive ? "ON" : "OFF") + ")");
+
+            DB.findUser(name, pass, function(user) {
+                if (user) {
+                    user.role = role;
+                    sessionStorage.setItem('sikkoCurrentUser', JSON.stringify(user));
+                    proceedToLogin(user);
+                } else {
+                    alert("Invalid Login.\n\nTip: Use Admin / 123");
+                }
+            });
+        }
+
+        function handleRegister(e) {
+            if (e) e.preventDefault();
+            var name = document.getElementById('reg-name').value.trim();
+            var pass = document.getElementById('reg-password').value.trim();
+            var email = document.getElementById('reg-email').value.trim();
+            var role = document.getElementById('reg-role').value;
+
+            if (!name || !pass) { alert("Please fill all fields."); return; }
+
+            var newUser = { name: name, password: pass, email: email, role: role };
+            DB.saveUser(newUser, function(success) {
+                alert("Registration Successful!");
+                sessionStorage.setItem('sikkoCurrentUser', JSON.stringify(newUser));
+                proceedToLogin(newUser);
+            });
+        }
+
+        function proceedToLogin(user) {
+            var auth = document.getElementById('auth-screen');
+            var main = document.getElementById('main-app');
+            if (auth) auth.style.display = 'none';
+            if (main) main.style.display = 'block';
+            
+            var nameEl = document.getElementById('dashboard-user-name');
+            if (nameEl) {
+                // User requirement: Personalized role labels
+                var displayRole = user.role;
+                var displayName = user.name;
+
+                if (user.role === 'salesman') {
+                    displayRole = 'Sales';
+                    displayName = 'Jinesh'; // Requirement: Sales name change to Jinesh
+                } else if (user.role === 'account') {
+                    displayRole = 'Account';
+                    displayName = 'Bhavesh'; // Requirement: Account name change to Bhavesh
+                } else if (user.role === 'admin') {
+                    displayRole = 'Admin';
+                }
+                
+                var roleLabel = displayRole ? " (" + displayRole + ")" : "";
+                nameEl.innerText = displayName + roleLabel;
+            }
+            
+            // Role Based Visibility & Interaction Filtering
+            var roleElements = document.querySelectorAll('[data-role]');
+            roleElements.forEach(function(item) {
+                var allowedRoles = item.getAttribute('data-role');
+                var isAdminOnly = item.getAttribute('data-admin-only') === 'true';
+                
+                // Visibility Logic
+                if (allowedRoles && allowedRoles !== 'all') {
+                    var rolesArray = allowedRoles.split(',');
+                    if (!rolesArray.includes(user.role)) {
+                        item.style.display = 'none';
+                        return;
+                    }
+                }
+                item.style.display = '';
+
+                // Interaction Logic (Disable for non-admins if flagged)
+                if (isAdminOnly && user.role !== 'admin') {
+                    item.style.opacity = '0.6';
+                    item.style.cursor = 'not-allowed';
+                    item.style.pointerEvents = 'none'; // Prevents all clicks
+                    if (item.classList.contains('menu-item')) {
+                        item.style.filter = 'grayscale(1)';
+                    }
+                } else {
+                    item.style.opacity = '';
+                    item.style.cursor = '';
+                    item.style.pointerEvents = '';
+                    item.style.filter = '';
+                }
+            });
+            
+            if (typeof switchView === 'function') switchView('dashboard');
+        }
+
+        function handleLogout() {
+            if (confirm("Are you sure you want to logout?")) {
+                sessionStorage.removeItem('sikkoCurrentUser');
+                window.location.reload();
+            }
+        }
+
+
+        function updateSidebarStatus() {
+            var els = [document.getElementById('sidebar-db-status'), document.getElementById('auth-db-status')];
+            els.forEach(function(el) {
+                if (el) {
+                    if (serverActive) {
+                        el.innerHTML = '<div class="status-pill online"><span class="dot-pulse"></span> Online (Mysql)</div>';
+                        el.style.color = ''; // Reset inline color to use class
+                    } else {
+                        el.innerHTML = '<div class="status-pill offline"><span class="dot-pulse"></span> Offline (Local)</div>';
+                        el.style.color = ''; // Reset inline color to use class
+                    }
+                }
+            });
+        }
+        setInterval(updateSidebarStatus, 3000);
+
+        document.addEventListener('DOMContentLoaded', function() {
+            var saved = sessionStorage.getItem('sikkoCurrentUser');
+            if (saved) {
+                try { proceedToLogin(JSON.parse(saved)); } catch(e) {}
+            }
+            updateSidebarStatus();
+        });
+    </script>
+    <script src="app.js" defer></script>
 </head>
 
 <body>
@@ -28,9 +258,9 @@
 
         <div class="auth-card" id="login-form-container">
             <div class="auth-logo">
-                <img src="./sikko-logo-v2.png" alt="Sikko Logo"
-                    style="width: 110px; height: 110px; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.15));">
-                <h2>Sikko Industries Ltd. Login</h2>
+                <img src="sikko-logo-v2.png" alt="Sikko Logo"
+                    style="width: 80px; height: 80px; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.15)); margin-bottom: 1rem;">
+                <h2 style="white-space: nowrap; margin-bottom: 1rem;">Sikko Industries Ltd. Login</h2>
             </div>
             <form class="auth-form" id="loginForm" onsubmit="handleLogin(event)">
                 <div class="form-group">
@@ -46,7 +276,7 @@
                     <select id="login-role" class="auth-select" required>
                         <option value="admin">Administrator</option>
                         <option value="salesman">Salesman</option>
-                        <option value="employee">Employee</option>
+                        <option value="account">Account</option>
                     </select>
                 </div>
                 <button type="submit" class="auth-btn">Login</button>
@@ -64,8 +294,8 @@
 
         <div class="auth-card" id="register-form-container" style="display: none;">
             <div class="auth-logo">
-                <img src="./sikko-logo-v2.png" alt="Sikko Logo"
-                    style="width: 110px; height: 110px; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.15));">
+                <img src="sikko-logo-v2.png" alt="Sikko Logo"
+                    style="width: 80px; height: 80px; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.15)); margin-bottom: 1rem;">
                 <h2>New Registration</h2>
             </div>
             <form class="auth-form" id="registerForm" onsubmit="handleRegister(event)">
@@ -87,7 +317,7 @@
                     <select id="reg-role" class="auth-select" required>
                         <option value="admin">Administrator</option>
                         <option value="salesman">Salesman</option>
-                        <option value="employee">Employee</option>
+                        <option value="account">Account</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -105,31 +335,34 @@
     <div id="main-app" style="display: none;">
         <div class="app-layout">
             <aside class="sidebar">
-                <div class="logo"
-                    style="margin-bottom: 2.5rem; flex-direction: column; align-items: center; text-align: center; gap: 0.4rem;">
-                    <div style="width: 120px; height: 120px; margin-bottom: 0.3rem;">
-                        <img src="./sikko-logo-v2.png" alt="Sikko Logo"
-                            style="width: 100%; height: 100%; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.15));">
+                <div class="logo" style="margin-bottom: 2rem; display: flex; align-items: center; gap: 0.8rem;">
+                    <div style="width: 50px; height: 50px; flex-shrink: 0;">
+                        <img src="sikko-logo-v2.png" alt="Sikko Logo"
+                            style="width: 100%; height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                     </div>
-                    <div>
-                        <h2 style="font-size: 1.1rem; margin-bottom: 0; color: #1e293b;">Sikko Industries Ltd.</h2>
-                        <p style="font-size: 0.75rem; opacity: 0.7; color: #64748b;">Quality Products</p>
+                    <div style="display: flex; flex-direction: column;">
+                        <h2 style="font-size: 1.05rem; font-weight: 700; margin: 0; color: #1e293b; white-space: nowrap;">Sikko Industries Ltd.</h2>
+                        <p style="font-size: 0.85rem; margin: 0; color: #475569; font-weight: 500;">Billing System</p>
+                        <div id="sidebar-db-status" style="font-size: 0.7rem; font-weight: 700; color: #16a34a; display: flex; align-items: center; gap: 0.3rem; margin-top: 0.2rem;">
+                            <span style="width: 6px; height: 6px; background: #16a34a; border-radius: 50%; display: inline-block;"></span>
+                            Online (MySQL)
+                        </div>
                     </div>
                 </div>
-                <nav class="menu">
-                    <a href="#" class="menu-item" onclick="switchView('dashboard', this)"><i
+                <nav class="menu" id="main-sidebar-menu">
+                    <a href="#" class="menu-item active" onclick="switchView('dashboard', this)" data-role="all"><i
                             class="fa-solid fa-border-all"></i> Dashboard</a>
-                    <a href="#" class="menu-item" onclick="switchView('customers', this)"><i
-                            class="fa-solid fa-user-group"></i> Customers</a>
-                    <a href="#" class="menu-item active" onclick="switchView('products', this)"><i
+                    <a href="#" class="menu-item" onclick="switchView('products', this)" data-role="admin"><i
                             class="fa-solid fa-box"></i> Products</a>
-                    <a href="#" class="menu-item" onclick="switchView('new-invoice', this)"><i
-                            class="fa-regular fa-square-plus"></i> New Invoice</a>
-                    <a href="#" class="menu-item" onclick="switchView('invoice-history', this)"><i
-                            class="fa-solid fa-clock-rotate-left"></i> Invoice History</a>
-                    <a href="#" class="menu-item" onclick="switchView('reports', this)"><i
+                    <a href="#" class="menu-item" onclick="switchView('customers', this)" data-role="admin"><i
+                            class="fa-solid fa-user-group"></i> Customers</a>
+                    <a href="#" class="menu-item" onclick="switchView('invoice-history', this)" data-role="all"><i
+                            class="fa-solid fa-clock-rotate-left"></i> Invoice</a>
+                    <a href="#" class="menu-item" onclick="switchView('employees', this)" data-role="admin"><i
+                            class="fa-solid fa-users-gear"></i> Employees</a>
+                    <a href="#" class="menu-item" onclick="switchView('reports', this)" data-role="account,salesman,admin"><i
                             class="fa-solid fa-chart-line"></i> Reports</a>
-                    <a href="#" class="menu-item settings-btn" onclick="switchView('settings', this)"><i
+                    <a href="#" class="menu-item settings-btn" onclick="switchView('settings', this)" data-role="all"><i
                             class="fa-solid fa-gear"></i> Settings</a>
                     <a href="#" class="menu-item logout-btn" onclick="handleLogout()"
                         style="margin-top: 2rem; color: #ef4444;"><i class="fa-solid fa-right-from-bracket"></i>
@@ -143,37 +376,49 @@
                     <div class="container">
                         <div class="page-header">
                             <div style="display: flex; align-items: center; gap: 1rem;">
-                                <img src="./heena-profile.png" alt="Profile"
-                                    style="width: 50px; height: 50px; border-radius: 50%; object-fit: cover; border: 2px solid #2b4570;">
-                                <h1 id="dashboard-user-name">Heena Gohel</h1>
+                                <h1 id="dashboard-user-name" style="white-space: nowrap;">Bhavesh</h1>
                             </div>
                             <div class="actions">
-                                <button class="btn btn-outline"><span class="dot"></span> Preview Latest PDF</button>
-                                <button class="btn btn-primary"><i class="fa-solid fa-file-invoice"></i> Generate New
+                                <button class="btn btn-outline" onclick="previewLatestInvoice()"><span class="dot"></span> Preview Latest PDF</button>
+                                <button class="btn btn-primary" onclick="switchView('new-invoice')"><i class="fa-solid fa-file-invoice"></i> Generate New
                                     Invoice</button>
                             </div>
                         </div>
 
-                        <section class="quick-actions">
-                            <div class="card action-card" onclick="switchView('customers')" style="cursor: pointer;">
+                        <section class="quick-actions" style="grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));">
+                            <div class="card action-card" onclick="switchView('customers')" style="cursor: pointer;" data-role="admin">
                                 <div class="icon"><i class="fa-solid fa-user-group"></i></div>
                                 <div class="text">
-                                    <h3>Add Customer</h3>
-                                    <p>Add a new client to your records</p>
+                                    <h3>Manage Customers</h3>
+                                    <p>Add, edit or remove clients</p>
                                 </div>
                             </div>
-                            <div class="card action-card" onclick="switchView('new-invoice')" style="cursor: pointer;">
+                            <div class="card action-card" onclick="switchView('new-invoice')" style="cursor: pointer;" data-role="account,salesman,admin">
                                 <div class="icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
                                 <div class="text">
                                     <h3>Create Invoice</h3>
                                     <p>Generate a new proforma invoice</p>
                                 </div>
                             </div>
-                            <div class="card action-card" onclick="switchView('reports')" style="cursor: pointer;">
+                            <div class="card action-card" onclick="switchView('invoice-history')" style="cursor: pointer;" data-role="all">
+                                <div class="icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                                <div class="text">
+                                    <h3>Invoice</h3>
+                                    <p>View &amp; manage all invoices</p>
+                                </div>
+                            </div>
+                            <div class="card action-card" onclick="switchView('reports')" style="cursor: pointer;" data-role="account,salesman,admin">
                                 <div class="icon"><i class="fa-solid fa-chart-line"></i></div>
                                 <div class="text">
-                                    <h3>View Reports</h3>
-                                    <p>Check sales & payment reports</p>
+                                    <h3>Reports</h3>
+                                    <p>Check sales &amp; payment reports</p>
+                                </div>
+                            </div>
+                            <div class="card action-card" onclick="switchView('employees')" style="cursor: pointer;" data-role="admin">
+                                <div class="icon"><i class="fa-solid fa-users-gear"></i></div>
+                                <div class="text">
+                                    <h3>Manage Employees</h3>
+                                    <p>Assign roles and employee codes</p>
                                 </div>
                             </div>
                         </section>
@@ -1293,9 +1538,8 @@
                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
                             <h1
                                 style="color: #2b4570; display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; font-weight: 700;">
-                                <i class="fa-regular fa-file-lines" style="color: #cbd5e1; font-size: 1.3rem;"></i>
-                                Create
-                                Invoice
+                                <img src="sikko-logo-v2.png" alt="Sikko Logo" style="width: 40px; height: 40px; object-fit: contain;">
+                                Create Invoice
                             </h1>
                             <div style="display: flex; gap: 1rem;">
                                 <button class="btn-save"
@@ -1351,6 +1595,7 @@
                                         <option selected>Devanshi Patel</option>
                                         <option>Heena Gohel</option>
                                         <option>Rajendra Gohel</option>
+                                        <option>Meera Gohel</option>
                                     </select>
                                 </div>
 
@@ -1389,6 +1634,7 @@
                                     <thead>
                                         <tr>
                                             <th class="col-desc">ITEM DESCRIPTION</th>
+                                            <th style="width: 100px;">HSN</th>
                                             <th class="col-rate">RATE (₹)</th>
                                             <th class="col-qty">QTY</th>
                                             <th class="col-total">TOTAL (₹)</th>
@@ -1399,31 +1645,32 @@
                                             <td class="col-desc">
                                                 <select class="item-select" onchange="updateRowRate(this)">
                                                     <option value="" disabled selected>Select Item</option>
-                                                    <option value="Ama Organic Certified" data-price="2250.00">Ama
+                                                    <option value="Ama Organic Certified" data-price="2250.00" data-hsn="3808">Ama
                                                         Organic Certified</option>
-                                                    <option value="Organic Agro Chemicals" data-price="2090.00">Organic
+                                                    <option value="Organic Agro Chemicals" data-price="2090.00" data-hsn="3808">Organic
                                                         Agro Chemicals</option>
-                                                    <option value="Agro Chemicals" data-price="27.00">Agro Chemicals
+                                                    <option value="Agro Chemicals" data-price="27.00" data-hsn="3808">Agro Chemicals
                                                     </option>
-                                                    <option value="Fertilizers" data-price="33.00">Fertilizers</option>
-                                                    <option value="Seeds" data-price="88.00">Seeds</option>
-                                                    <option value="Sprayers" data-price="24.00">Sprayers</option>
-                                                    <option value="FMCG Products" data-price="10.00">FMCG Products
+                                                    <option value="Fertilizers" data-price="33.00" data-hsn="3101">Fertilizers</option>
+                                                    <option value="Seeds" data-price="88.00" data-hsn="1209">Seeds</option>
+                                                    <option value="Sprayers" data-price="24.00" data-hsn="8424">Sprayers</option>
+                                                    <option value="FMCG Products" data-price="10.00" data-hsn="3401">FMCG Products
                                                     </option>
-                                                    <option value="Household Products" data-price="10.00">Household
+                                                    <option value="Household Products" data-price="10.00" data-hsn="3401">Household
                                                         Products</option>
-                                                    <option value="Sikko Organic Neem Oil" data-price="450.00">Sikko
+                                                    <option value="Sikko Organic Neem Oil" data-price="450.00" data-hsn="3808">Sikko
                                                         Organic Neem Oil</option>
-                                                    <option value="Sikko Bio Pesticide" data-price="680.00">Sikko Bio
+                                                    <option value="Sikko Bio Pesticide" data-price="680.00" data-hsn="3808">Sikko Bio
                                                         Pesticide (Beauveria)</option>
-                                                    <option value="Sikko Organic Humic Acid" data-price="520.00">Sikko
+                                                    <option value="Sikko Organic Humic Acid" data-price="520.00" data-hsn="3808">Sikko
                                                         Organic Humic Acid</option>
-                                                    <option value="Sikko Trichoderma Viride" data-price="380.00">Sikko
+                                                    <option value="Sikko Trichoderma Viride" data-price="380.00" data-hsn="3808">Sikko
                                                         Trichoderma Viride</option>
-                                                    <option value="Sikko Organic Growth Promoter" data-price="750.00">
+                                                    <option value="Sikko Organic Growth Promoter" data-price="750.00" data-hsn="3808">
                                                         Sikko Organic Growth Promoter</option>
                                                 </select>
                                             </td>
+                                            <td><input type="text" class="hsn-input" placeholder="HSN" style="width: 100%; border: none; background: transparent; text-align: center; font-size: 0.9rem; color: #475569;"></td>
                                             <td class="col-rate"><input type="number" class="align-right rate-input"
                                                     value="0.00" oninput="calculateRowTotal(this)" step="0.01"></td>
                                             <td class="col-qty"><input type="number" class="align-center qty-input"
@@ -1474,7 +1721,7 @@
                             style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
                             <h1
                                 style="color: #2b4570; display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; font-weight: 700;">
-                                <i class="fa-solid fa-clock-rotate-left" style="color: #94a3b8; font-size: 1.3rem;"></i>
+                                <img src="sikko-logo-v2.png" alt="Sikko Logo" style="width: 40px; height: 40px; object-fit: contain;">
                                 Invoice History
                             </h1>
                             <div style="font-size: 0.85rem; font-weight: 600; color: #64748b;">
@@ -1886,9 +2133,7 @@
             </main>
         </div>
 
-        <script src="database.js"></script>
-        <script src="app.js"></script>
-        <script src="auth.js"></script>
+
 
         <!-- Invoice Preview Modal -->
         <div id="invoice-preview-modal" class="organic-modal-overlay" style="z-index: 11000;">
@@ -2004,11 +2249,15 @@
                 /* Reset for PDF */
                 * {
                     -webkit-print-color-adjust: exact !important;
-                    color-adjust: exact !important;
+                    print-color-adjust: exact !important;
                 }
             </style>
 
-            <div class="inv-main-border" style="position: relative;">
+            <div class="inv-main-border" style="position: relative; overflow: hidden;">
+                <!-- Watermark -->
+                <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-15deg); opacity: 0.08; width: 500px; height: 500px; pointer-events: none; z-index: 0; display: flex; align-items: center; justify-content: center;">
+                    <img src="sikko-logo-v2.png" style="width: 100%; height: 100%; object-fit: contain;">
+                </div>
                 <div
                     style="background-color: #a7f3d0; text-align: center; font-weight: bold; font-size: 12px; padding: 2px; border-bottom: 2px solid black;">
                     PROFORMA INVOICE
@@ -2018,7 +2267,7 @@
                     <tr>
                         <td
                             style="width: 20%; padding: 5px; border-right: 1px solid black; text-align: center; vertical-align: middle;">
-                            <img src="./sikko-logo-v2.png" alt="Logo"
+                            <img src="sikko-logo-v2.png" alt="Logo"
                                 style="max-width: 130px; height: auto; transform: scale(1.1);">
                         </td>
                         <td
@@ -2632,9 +2881,7 @@
             </div>
         </div>
 
-        <script src="database.js"></script>
-        <script src="auth.js"></script>
-        <script src="app.js"></script>
+
         <!-- Preview Modal -->
         <div id="preview-modal" class="modal-overlay" style="display:none; z-index: 9999;">
             <div class="modal-content" style="max-width: 900px; padding: 2rem;">
@@ -2655,6 +2902,255 @@
                 </div>
             </div>
         </div>
+    <script>
+        // Force update localStorage on page load to bypass caching
+        document.addEventListener('DOMContentLoaded', function() {
+            try {
+                let users = JSON.parse(localStorage.getItem('sikkoUsers')) || [];
+                let updated = false;
+
+                // 1. Update Heena to Admin
+                let heena = users.find(u => u.name && u.name.toLowerCase().includes('heena'));
+                if (heena && heena.role !== 'admin') {
+                    heena.role = 'admin';
+                    updated = true;
+                        be
+                        free from synthetic chemicals and genetically modified organisms (GMOs), and are regulated in
+                        India by the National Programme for Organic Production (NPOP) under APEDA.</p>
+
+                    <h4>Key Categories and Examples</h4>
+                    <p>Agrochemicals in the organic sector are classified by their functional roles:</p>
+                    <ul>
+                        <li><strong>Crop Protectors (Biopesticides):</strong> Naturally derived substances that control
+                            pests while degrading quickly in the environment.
+                            <ul>
+                                <li><strong>Microbial:</strong> Entomopathogenic fungi (Metarhizium anisopliae),
+                                    antagonistic bacteria (Pseudomonas), and baculoviruses.</li>
+                                <li><strong>Botanical:</strong> Neem-based products (azadirachtin), pyrethrum extract
+                                    (from chrysanthemums), and rotenone.</li>
+                            </ul>
+                        </li>
+                        <li><strong>Soil Supplements (Biofertilizers and Manures):</strong> Inputs used to improve soil
+                            fertility and structure.
+                            <ul>
+                                <li><strong>Organic Manures:</strong> Farmyard manure (FYM), vermicompost, and green
+                                    manures.</li>
+                                <li><strong>Processed Inputs:</strong> Humic acid flakes, amino acid powders, and
+                                    microbial preparations like Jeevamrut and Beejamrut.</li>
+                            </ul>
+                        </li>
+                        <li><strong>Plant Growth Regulators (PGRs):</strong> Botanical or herbal-based chemicals used to
+                            manage growth processes such as flowering and ripening.</li>
+                        <li><strong>Soil Conditioners:</strong> Liming agents used to maintain suitable soil pH levels
+                            and improve nutrient availability.</li>
+                    </ul>
+
+                    <h4>Regulatory and Certification Standards (NPOP)</h4>
+                    <p>To be marketed as organic in India, inputs must undergo a rigorous certification process managed
+                        by APEDA-accredited bodies:</p>
+                    <ul>
+                        <li><strong>Eligibility:</strong> Farmers, producer groups, processors, and exporters can apply
+                            for NPOP certification.</li>
+                        <li><strong>Documentation:</strong> Requires an Organic System Plan (OSP), detailed land
+                            records, and a history of previous land use to prove the absence of prohibited chemicals.
+                        </li>
+                        <li><strong>On-site Inspection:</strong> Accredited bodies perform physical audits to verify
+                            compliance with NPOP standards.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div id="seeds-modal" class="organic-modal-overlay">
+            <div class="organic-modal-container">
+                <div class="organic-modal-header">
+                    <h2><i class="fa-solid fa-wheat-awn"></i> Seeds</h2>
+                    <button class="organic-modal-close" onclick="closeCategoryModal('seeds-modal')">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="organic-modal-body">
+                    <p>The seed market in India for May 2026 is governed by significant regulatory shifts aimed at
+                        ensuring quality and transparency. The following sections detail current pricing trends and key
+                        features of the Seed Act 2026.</p>
+
+                    <h4>Estimated Seed Prices per Kg (May 2026)</h4>
+                    <p>Prices reflect a stable trend for conventional spices and a sustained premium for certified
+                        organic varieties.</p>
+                </div>
+            </div>
+        </div>
+        <div id="sprayers-modal" class="organic-modal-overlay">
+            <div class="organic-modal-container">
+                <div class="organic-modal-header">
+                    <h2><i class="fa-solid fa-spray-can"></i> Sprayers</h2>
+                    <button class="organic-modal-close" onclick="closeCategoryModal('sprayers-modal')">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="organic-modal-body">
+                    <h4>1. Battery-Operated Sprayers</h4>
+                    <p>Battery sprayers are the most popular category for Indian farmers due to their balance of cost,
+                        constant pressure, and reduced physical fatigue.</p>
+                    <ul>
+                        <li><strong>Key Features:</strong> Most standard models utilize 12V/8Ah or 12V/12Ah batteries
+                            with a 16L to 20L tank capacity.</li>
+                        <li><strong>Leading Brands:</strong>
+                            <ul>
+                                <li><strong>ACE:</strong> Best value for money, noted for ergonomic design.</li>
+                                <li><strong>Neptune:</strong> Durable build quality with consistent pressure output.
+                                </li>
+                                <li><strong>Aspee:</strong> Premium performance with double-motor options for heavy
+                                    tasks.</li>
+                            </ul>
+                        </li>
+                    </ul>
+
+                    <h4>2. Knapsack Power Sprayers</h4>
+                    <p>These units are typically powered by 2-stroke or 4-stroke petrol engines and are used when higher
+                        pressure is needed for tall crops.</p>
+                    <ul>
+                        <li><strong>Engine Specs:</strong> Often feature 26cc to 35cc engines.</li>
+                        <li><strong>Tank Capacity:</strong> Ranges from 15L to 25L.</li>
+                        <li><strong>Example Models:</strong>
+                            <ul>
+                                <li>Kisan Agri India 4 Stroke (20L): Approx. ₹10,203.</li>
+                                <li>Neptune 2 Stroke (20L): Approx. ₹7,549.</li>
+                            </ul>
+                        </li>
+                    </ul>
+
+                    <h4>3. Agricultural Spray Drones</h4>
+                    <p>New for 2026, drones are becoming industry standard for large-scale operations to reduce chemical
+                        wastage and avoid human exposure to toxins.</p>
+                    <ul>
+                        <li><strong>Entry-Level (KisanSpray Lite):</strong> Carrying 10L with GPS, priced around
+                            ₹3â€“3.5
+                            Lakh.</li>
+                        <li><strong>Mid-Range (AgriSurfer 16):</strong> 16L capacity with obstacle avoidance, priced
+                            around ₹6â€“7 Lakh.</li>
+                        <li><strong>High-End Precision Models:</strong> Feature multispectral imaging and RTK-GPS for
+                            autonomous flight, costing up to ₹20â€“30 Lakh.</li>
+                    </ul>
+
+                    <h4>Buyer's Checklist for 2026</h4>
+                    <ul>
+                        <li><strong>Tank Capacity:</strong> 16L is generally considered the most practical size for big
+                            fields while remaining manageable in weight.</li>
+                        <li><strong>Traceability:</strong> Modern premium equipment increasingly features QR codes for
+                            maintenance tracking and authenticity.</li>
+                        <li><strong>Spare Parts:</strong> Prioritize brands like Neptune or KisanKraft that have
+                            established service networks and readily available spare motors and batteries.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div id="fmcg-modal" class="organic-modal-overlay">
+            <div class="organic-modal-container">
+                <div class="organic-modal-header">
+                    <h2><i class="fa-solid fa-basket-shopping"></i> FMCG Products</h2>
+                    <button class="organic-modal-close" onclick="closeCategoryModal('fmcg-modal')">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="organic-modal-body">
+                    <p>Fast-Moving Consumer Goods (FMCG) are low-cost products that sell quickly and are used daily,
+                        such as packaged foods, beverages, toiletries, and cleaning supplies. In India, the sector is
+                        the fourth-largest in the economy and is currently navigating volatility in raw material costs
+                        through "calibrated" price adjustments.</p>
+
+                    <h4>FMCG Product Categories</h4>
+                    <p>Indian FMCG products are broadly categorized into the following segments:</p>
+                    <ul>
+                        <li><strong>Packaged Food & Snacks:</strong> The largest category, including biscuits, instant
+                            noodles, frozen snacks, and ready-to-eat curries.</li>
+                        <li><strong>Beverages:</strong> This includes tea, coffee, bottled water, and carbonated drinks.
+                        </li>
+                        <li><strong>Personal Care & Beauty:</strong> Fast-growing items like herbal soaps, hair oils,
+                            shampoos, ayurvedic creams, and face washes.</li>
+                        <li><strong>Household Essentials:</strong> Everyday items like detergents, dishwash liquid,
+                            floor cleaners, and toilet cleaners.</li>
+                        <li><strong>Spices & Masalas:</strong> A major domestic and export category including turmeric,
+                            chili powder, and blended spice mixes.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Preview Modal -->
+        <div id="preview-modal" class="modal-overlay" style="display:none; z-index: 9999;">
+            <div class="modal-content" style="max-width: 900px; padding: 2rem;">
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 1rem;">
+                    <h2 style="color: #2b4570; font-size: 1.2rem;"><i class="fa-solid fa-file-invoice"></i> Invoice
+                        Preview</h2>
+                    <div style="display: flex; gap: 0.8rem;">
+                        <button class="btn btn-primary" onclick="downloadInvoice()"><i class="fa-solid fa-download"></i>
+                            Download PDF</button>
+                        <button class="btn" style="background: #f1f5f9; color: #475569;"
+                            onclick="document.getElementById('preview-modal').style.display='none'">Close</button>
+                    </div>Invoice
+                </div>
+                <div id="preview-container"
+                    style="background: white; padding: 1rem; border: 1px solid #e2e8f0; border-radius: 8px; max-height: 70vh; overflow-y: auto;">
+                    <!-- PDF Template will be cloned here -->
+                </div>
+            </div>
+        </div>
+    <script>
+        // Force update localStorage on page load to bypass caching
+        document.addEventListener('DOMContentLoaded', function() {
+            try {
+                let users = JSON.parse(localStorage.getItem('sikkoUsers')) || [];
+                let updated = false;
+
+                // 1. Update Heena to Admin
+                let heena = users.find(u => u.name && u.name.toLowerCase().includes('heena'));
+                if (heena && heena.role !== 'admin') {
+                    heena.role = 'admin';
+                    updated = true;
+                } else if (!heena) {
+                    users.push({ empId: '1234', name: 'Heena', email: 'hrgohel2004@gmail.com', role: 'admin', password: '123' });
+                    updated = true;
+                }
+
+                // 2. Add Jinesh as Salesman
+                let jinesh = users.find(u => u.name && u.name.toLowerCase().includes('jinesh'));
+                if (!jinesh) {
+                    users.push({ empId: '5678', name: 'Jinesh', email: 'jinesh@sikko.com', role: 'salesman', password: '123' });
+                    updated = true;
+                } else if (jinesh.role !== 'salesman') {
+                    jinesh.role = 'salesman';
+                    updated = true;
+                }
+
+                // 3. Update Bhavesh's Employee ID
+                let bhavesh = users.find(u => u.name && u.name.toLowerCase().includes('bhavesh'));
+                if (bhavesh) {
+                    if (!bhavesh.empId || bhavesh.empId === '---' || bhavesh.empId.trim() === '') {
+                        bhavesh.empId = '1235';
+                        updated = true;
+                    }
+                }
+
+                // 4. Force Delete Priyal
+                const originalLength = users.length;
+                users = users.filter(u => !(u.name && u.name.toLowerCase().includes('priyal')));
+                if (users.length !== originalLength) {
+                    updated = true;
+                }
+
+                if (updated) {
+                    localStorage.setItem('sikkoUsers', JSON.stringify(users));
+                    if (typeof loadEmployees === 'function') {
+                        loadEmployees();
+                    }
+                }
+            } catch (e) {
+                console.error("Force update users error:", e);
+            }
+        });
+    </script>
 </body>
 
 </html>

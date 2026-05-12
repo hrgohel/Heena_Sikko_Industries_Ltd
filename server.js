@@ -47,7 +47,7 @@ async function testConnection() {
 app.post('/api/login', async (req, res) => {
     try {
         const { name, password } = req.body;
-        const [rows] = await pool.query('SELECT id, name, empId, email FROM users WHERE name = ? AND password = ?', [name, password]);
+        const [rows] = await pool.query('SELECT id, name, empId, email, role FROM users WHERE name = ? AND password = ?', [name, password]);
         if (rows.length > 0) {
             res.json({ success: true, user: rows[0] });
         } else {
@@ -61,14 +61,14 @@ app.post('/api/login', async (req, res) => {
 // Register
 app.post('/api/register', async (req, res) => {
     try {
-        const { name, empId, email, password } = req.body;
+        const { name, empId, email, password, role } = req.body;
         // Check if user exists
         const [existing] = await pool.query('SELECT id FROM users WHERE name = ?', [name]);
         if (existing.length > 0) {
             return res.json({ success: false, message: 'User already exists' });
         }
-        const [result] = await pool.query('INSERT INTO users (name, empId, email, password) VALUES (?, ?, ?, ?)', [name, empId, email, password]);
-        res.json({ success: true, user: { id: result.insertId, name, empId, email } });
+        const [result] = await pool.query('INSERT INTO users (name, empId, email, password, role) VALUES (?, ?, ?, ?, ?)', [name, empId, email, password, role || 'employee']);
+        res.json({ success: true, user: { id: result.insertId, name, empId, email, role: role || 'employee' } });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -77,7 +77,7 @@ app.post('/api/register', async (req, res) => {
 // Get all users
 app.get('/api/users', async (req, res) => {
     try {
-        const [rows] = await pool.query('SELECT id, name, empId, email, created_at FROM users');
+        const [rows] = await pool.query('SELECT id, name, empId, email, role, created_at FROM users');
         res.json(rows);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -163,10 +163,18 @@ app.delete('/api/products/:id', async (req, res) => {
 
 // ==================== INVOICE APIs ====================
 
-// Get all invoices
+// Get all invoices (with optional creator filter)
 app.get('/api/invoices', async (req, res) => {
     try {
-        const [rows] = await pool.query('SELECT * FROM invoices ORDER BY created_at DESC');
+        const { createdBy } = req.query;
+        let query = 'SELECT * FROM invoices';
+        let params = [];
+        if (createdBy) {
+            query += ' WHERE createdBy = ?';
+            params.push(createdBy);
+        }
+        query += ' ORDER BY created_at DESC';
+        const [rows] = await pool.query(query, params);
         res.json(rows);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -176,8 +184,8 @@ app.get('/api/invoices', async (req, res) => {
 // Add invoice
 app.post('/api/invoices', async (req, res) => {
     try {
-        const { invoiceNo, date, clientName, amount, status } = req.body;
-        const [result] = await pool.query('INSERT INTO invoices (invoiceNo, date, clientName, amount, status) VALUES (?, ?, ?, ?, ?)', [invoiceNo, date, clientName, amount, status || 'Draft']);
+        const { invoiceNo, date, clientName, amount, status, createdBy } = req.body;
+        const [result] = await pool.query('INSERT INTO invoices (invoiceNo, date, clientName, amount, status, createdBy) VALUES (?, ?, ?, ?, ?, ?)', [invoiceNo, date, clientName, amount, status || 'Pending', createdBy || 'System']);
         res.json({ success: true, id: result.insertId });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });

@@ -14,6 +14,30 @@ CREATE TABLE IF NOT EXISTS users (
     empId VARCHAR(50),
     email VARCHAR(255),
     password VARCHAR(255) NOT NULL,
+    role VARCHAR(50) DEFAULT 'employee',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Products table
+CREATE TABLE IF NOT EXISTS products (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    hsn VARCHAR(20),
+    price DECIMAL(10,2) NOT NULL,
+    unit VARCHAR(20),
+    category VARCHAR(100),
+    stock INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Invoices table
+CREATE TABLE IF NOT EXISTS invoices (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    invoiceNo VARCHAR(50) UNIQUE NOT NULL,
+    date DATE NOT NULL,
+    clientName VARCHAR(255) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    status ENUM('Paid', 'Pending', 'Draft') DEFAULT 'Draft',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
